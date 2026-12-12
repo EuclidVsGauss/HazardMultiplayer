@@ -1,0 +1,131 @@
+{
+  "comment": "Text patches applied to copies of src/ (and win2sdl/) files for the multiplayer builds (the originals is never modified). Each 'find' must occur exactly 'count' times (default 1) or the configure step fails, so a change in src/ that breaks a patch is noticed. Hooks are implemented in common/src/MpHooks.cpp.",
+  "patches": [
+    {
+      "file": "src/hpp/HazardClasses/SceneClassUser.hpp",
+      "why": "Units switch to their owner's player context on every message (SceneClassUser::primarySwitchSingleParam becomes a wrapper around the original).",
+      "find": "  virtual void primarySwitchSingleParam(int32_t switchParam, intptr_t param_2, intptr_t param_3) override;\n",
+      "replace": "  virtual void primarySwitchSingleParam(int32_t switchParam, intptr_t param_2, intptr_t param_3) override;\n  void mpInnerSwitch(int32_t switchParam, intptr_t param_2, intptr_t param_3);\n"
+    },
+    {
+      "file": "src/cpp/_SceneClasses/SceneClassUser/ProcessSceneClassUser.cpp",
+      "find": "void SceneClassUser::primarySwitchSingleParam(int32_t switchParam, intptr_t param_2, intptr_t param_3) {",
+      "replace": "void SceneClassUser::mpInnerSwitch(int32_t switchParam, intptr_t param_2, intptr_t param_3) {"
+    },
+    {
+      "file": "src/hpp/HazardClasses/CoreGameClass.hpp",
+      "why": "Messages to the game host are routed: scene lookups go to the world (gates become transfers), dialogues open for the right player, scene removal is decided by the server.",
+      "find": "  virtual void primarySwitchSingleParam(int32_t, intptr_t, intptr_t) override;\n",
+      "replace": "  virtual void primarySwitchSingleParam(int32_t, intptr_t, intptr_t) override;\n  void mpInnerSwitch(int32_t, intptr_t, intptr_t);\n"
+    },
+    {
+      "file": "src/cpp/_RunTickClasses/CoreGameClass/ProcessCoreGameClass.cpp",
+      "find": "void CoreGameClass::primarySwitchSingleParam(int32_t switchParameter, intptr_t param_2, intptr_t param_3) {",
+      "replace": "void CoreGameClass::mpInnerSwitch(int32_t switchParameter, intptr_t param_2, intptr_t param_3) {"
+    },
+    {
+      "file": "src/cpp/_RunTickClasses/CoreGameClass/FillCoreGameClass.cpp",
+      "why": "In multiplayer the host is created without a party, sidebar or start scene; players are added later from their snapshots.",
+      "find": "  sidebar = new GameWindowSidebar();",
+      "replace": "  if (MpHook_CoreGameCtorStop(this)) {\n    return;\n  }\n  sidebar = new GameWindowSidebar();"
+    },
+    {
+      "file": "src/cpp/_RunTickClasses/CoreGameClass/FillCoreGameClass.cpp",
+      "find": "CoreGameClass::CoreGameClass(GameState* globalStruct) {",
+      "replace": "bool MpHook_CoreGameCtorStop(CoreGameClass*);\nCoreGameClass::CoreGameClass(GameState* globalStruct) {"
+    },
+    {
+      "file": "src/cpp/_GameWindows/GameWindowSidebar/ProcessGameWindowSidebar.cpp",
+      "why": "The pause key spins in a busy loop on the real keyboard; a shared world cannot pause.",
+      "find": "  asyncKeyStateP = GetAsyncKeyState(PauseVirtualKey);",
+      "replace": "  asyncKeyStateP = MpHook_PauseAllowed() ? GetAsyncKeyState(PauseVirtualKey) : 0;"
+    },
+    {
+      "file": "src/cpp/_GameWindows/GameWindowSidebar/ProcessGameWindowSidebar.cpp",
+      "find": "#include \"HazardGlobals.hpp\"",
+      "replace": "#include \"HazardGlobals.hpp\"\nbool MpHook_PauseAllowed();"
+    },
+    {
+      "file": "src/cpp/_GameWindows/GameWindowSave/SaveGameToFile.cpp",
+      "why": "Saving goes to the server-side profile instead of hazard.sav.",
+      "find": "  saveFileObject = fopen(s_hazard_sav, s_wb);",
+      "replace": "  if (MpHook_SaveGame(saveState)) {\n    return;\n  }\n  saveFileObject = fopen(s_hazard_sav, s_wb);"
+    },
+    {
+      "file": "src/cpp/_GameWindows/GameWindowSave/SaveGameToFile.cpp",
+      "find": "void GameWindowSave::SaveGameToFile(int32_t slotIndex) {",
+      "replace": "bool MpHook_SaveGame(GameState*);\nvoid GameWindowSave::SaveGameToFile(int32_t slotIndex) {"
+    },
+    {
+      "file": "src/cpp/ResetRngAndAsyncKeys.cpp",
+      "why": "Reseeding the RNG from GetTickCount would make every machine diverge; common/src/MpHooks.cpp defines ResetRngAndAsyncKeys.",
+      "find": "void ResetRngAndAsyncKeys() {",
+      "replace": "void ResetRngAndAsyncKeys_SinglePlayer() {"
+    },
+    {
+      "file": "win2sdl/sdl3/graphics.cpp",
+      "why": "Lets the client draw the chat overlay on top of the game picture before it is presented.",
+      "find": "#include \"win2sdl.h\"\n",
+      "replace": "#include \"win2sdl.h\"\nvoid (*g_mpOverlayHook)(SDL_Renderer*, const SDL_FRect&) = nullptr;\n"
+    },
+    {
+      "file": "win2sdl/sdl3/graphics.cpp",
+      "find": "      SDL_RenderPresent(m_renderer);",
+      "replace": "      if (g_mpOverlayHook != nullptr) {\n        g_mpOverlayHook(m_renderer, gameDst);\n      }\n      SDL_RenderPresent(m_renderer);"
+    },
+    {
+      "file": "src/cpp/_GameWindows/GameWindowSave/FillGameWindowSave.cpp",
+      "why": "The save window reads (or creates) the local hazard.sav, which differs between machines; in multiplayer it shows empty slots and saving goes to the server profile.",
+      "find": "  saveFile = fopen(s_hazard_sav, s_rb);\n  if (saveFile == nullptr) {\n    saveBuffer",
+      "replace": "  if (MpHook_SaveSlotsInMemory(this->gameStateAddr)) {\n    saveFile = nullptr;\n  }\n  else {\n  saveFile = fopen(s_hazard_sav, s_rb);\n  if (saveFile == nullptr) {\n    saveBuffer"
+    },
+    {
+      "file": "src/cpp/_GameWindows/GameWindowSave/FillGameWindowSave.cpp",
+      "find": "  fread(this->gameStateAddr, 1, 0x4d310, saveFile);\n  fclose(saveFile);\n",
+      "replace": "  fread(this->gameStateAddr, 1, 0x4d310, saveFile);\n  fclose(saveFile);\n  }\n"
+    },
+    {
+      "file": "src/cpp/_GameWindows/GameWindowSave/FillGameWindowSave.cpp",
+      "find": "GameWindowSave::GameWindowSave(",
+      "replace": "bool MpHook_SaveSlotsInMemory(GameState*);\nGameWindowSave::GameWindowSave("
+    },
+    {
+      "file": "src/cpp/_RunTickClasses/CoreLoadSavedGames/FillCoreLoadSavedGames.cpp",
+      "why": "The load screen lists the account's teams from the server instead of the slots of hazard.sav.",
+      "find": "  saveFileObject = fopen(s_hazard_sav, s_rb);\n  if (saveFileObject == nullptr) {\n    GameState* saveBuffer",
+      "replace": "  if (MpHook_LoadSlotsFromServer(&this->SaveSlot1)) {\n    saveFileObject = nullptr;\n  }\n  else {\n  saveFileObject = fopen(s_hazard_sav, s_rb);\n  if (saveFileObject == nullptr) {\n    GameState* saveBuffer"
+    },
+    {
+      "file": "src/cpp/_RunTickClasses/CoreLoadSavedGames/FillCoreLoadSavedGames.cpp",
+      "find": "  fread(&this->SaveSlot1, 1, 316176, saveFileObject);\n  fclose(saveFileObject);\n",
+      "replace": "  fread(&this->SaveSlot1, 1, 316176, saveFileObject);\n  fclose(saveFileObject);\n  }\n"
+    },
+    {
+      "file": "src/cpp/_RunTickClasses/CoreLoadSavedGames/FillCoreLoadSavedGames.cpp",
+      "find": "CoreLoadSavedGames::CoreLoadSavedGames() {",
+      "replace": "bool MpHook_LoadSlotsFromServer(GameState*);\nCoreLoadSavedGames::CoreLoadSavedGames() {"
+    },
+    {
+      "file": "src/cpp/_Sound/SfxObject/PlaySfx.cpp",
+      "why": "No sound effects while a client rebuilds a scene by replaying its history (they all fired within milliseconds, and the last one was heard), nor on the server.",
+      "find": "  if (param_1 != nullptr) {",
+      "replace": "  if (param_1 != nullptr && MpHook_SfxAllowed()) {"
+    },
+    {
+      "file": "src/cpp/_Sound/SfxObject/PlaySfx.cpp",
+      "find": "int32_t SfxObject::RunPlay(",
+      "replace": "bool MpHook_SfxAllowed();\nint32_t SfxObject::RunPlay("
+    },
+    {
+      "file": "src/cpp/_Scene/SceneHandler/ProcessSceneHandler.cpp",
+      "why": "Positional sounds (an item a monster drops, a monster's own sounds) are heard by the distance to the local player's camera, not to the camera of the context that runs (the neutral one stays where the scene started).",
+      "find": "__forceinline void SceneHandler::PlaySoundEffect_0x7d0a(intptr_t param_1, intptr_t param_2) {",
+      "replace": "bool MpHook_SoundCamera(SceneHandler* handler, int32_t* camX, int32_t* camY);\n__forceinline void SceneHandler::PlaySoundEffect_0x7d0a(intptr_t param_1, intptr_t param_2) {"
+    },
+    {
+      "file": "src/cpp/_Scene/SceneHandler/ProcessSceneHandler.cpp",
+      "find": "    if (cameraBase != nullptr) {\n      deltaX = ((((GameWindowBase*)param_2)->matrixIndexXTimes16 * 16) - cameraBase->cameraCoordX) + -247;\n      absDeltaY = ((((GameWindowBase*)param_2)->matrixIndexYTimes16 + -15) * 16) - cameraBase->cameraCoordY;",
+      "replace": "    if (cameraBase != nullptr) {\n      int32_t mpCamX = cameraBase->cameraCoordX;\n      int32_t mpCamY = cameraBase->cameraCoordY;\n      if (!MpHook_SoundCamera(this, &mpCamX, &mpCamY)) {\n        return;\n      }\n      deltaX = ((((GameWindowBase*)param_2)->matrixIndexXTimes16 * 16) - mpCamX) + -247;\n      absDeltaY = ((((GameWindowBase*)param_2)->matrixIndexYTimes16 + -15) * 16) - mpCamY;"
+    }
+  ]
+}

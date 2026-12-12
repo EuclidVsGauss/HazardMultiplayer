@@ -1,0 +1,3 @@
+[submodule "HazardRevenge"]
+	path = HazardRevenge
+	url = https://github.com/EuclidVsGauss/HazardRevenge.git
